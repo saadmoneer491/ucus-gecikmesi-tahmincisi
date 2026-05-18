@@ -1,0 +1,33 @@
+time,tag,msg
+4.42,OK,"Veri yüklendi: 484,551 satır × 21 sütun"
+4.42,INFO,İptal uçuşlar çıkarıldı: 0 satır
+4.42,INFO,Yönlendirilen uçuşlar çıkarıldı: 0 satır
+4.51,INFO,Ekstrem değerler temizlendi: 444 satır çıkarıldı
+4.51,OK,"Temizlenmiş veri: 484,107 satır"
+4.53,OK,DepPeriod özelliği eklendi (gece/sabah/öğlen/akşam/gece)
+4.54,OK,IsWeekend özelliği eklendi
+4.63,OK,RouteAvgDelay (rota ortalaması) özelliği eklendi
+4.63,INFO,Özellik sayısı: 18
+4.8,OK,"Eğitim seti : 387,285 örnek"
+4.8,OK,"Test seti   : 96,822 örnek"
+4.91,INFO,XGBoost parametreleri ayarlandı
+4.91,INFO,  objective: reg:squarederror
+4.91,INFO,"  eval_metric: ['rmse', 'mae']"
+4.91,INFO,  learning_rate: 0.05
+4.91,INFO,  max_depth: 7
+4.91,INFO,  min_child_weight: 5
+4.91,INFO,  subsample: 0.8
+4.91,INFO,  colsample_bytree: 0.8
+4.91,INFO,  gamma: 0.1
+4.91,INFO,  reg_alpha: 0.1
+4.91,INFO,  reg_lambda: 1.5
+4.91,INFO,  tree_method: hist
+31.14,OK,Eğitim tamamlandı: 26.2s
+31.14,METRIC,En iyi iterasyon: 999  |  Val RMSE: 10.1516
+33.62,METRIC,TEST  → MAE: 10.152 dk  |  RMSE: 15.645 dk  |  R²: 0.9131
+33.62,METRIC,TRAIN → MAE: 9.435 dk  |  RMSE: 14.393 dk
+33.62,METRIC,MAPE  → 23.31%
+131.04,METRIC,CV RMSE: 15.737 ± 0.150
+131.04,METRIC,CV MAE : 10.203
+135.89,OK,Grafik rapor kaydedildi → outputs\training_report.png
+136.4,OK,Model kaydedildi → outputs\xgb_flight_delay.json

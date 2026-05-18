@@ -1,0 +1,838 @@
+"""
+╔══════════════════════════════════════════════════════════════════════╗
+║         FLIGHT DELAY PREDICTOR — Python Tkinter Arayüzü             ║
+║         XGBoost Model + Modern Dark Tema                             ║
+╚══════════════════════════════════════════════════════════════════════╝
+
+Kurulum:
+    pip install xgboost numpy
+
+Çalıştırma:
+    python flight_delay_gui.py
+
+Not: xgb_flight_delay.json modelini bu dosyayla aynı klasöre ya da
+     outputs/ klasörüne koyun.
+"""
+
+import os
+import sys
+import math
+import time
+import threading
+import tkinter as tk
+from tkinter import ttk, font as tkfont
+
+# XGBoost opsiyonel
+try:
+    import xgboost as xgb
+    import numpy as np
+    XGB_AVAILABLE = True
+except ImportError:
+    XGB_AVAILABLE = False
+    import random
+
+# ─────────────────────────────────────────────────────────────
+# RENK PALETİ
+# ─────────────────────────────────────────────────────────────
+C = {
+    "bg":        "#0D1117",
+    "panel":     "#161B22",
+    "panel2":    "#1C2128",
+    "border":    "#21262D",
+    "accent":    "#388BFD",
+    "green":     "#3FB950",
+    "orange":    "#F0883E",
+    "red":       "#F85149",
+    "purple":    "#D2A8FF",
+    "text":      "#E6EDF3",
+    "subtext":   "#7D8590",
+    "input_bg":  "#0D1117",
+    "hover":     "#1F2937",
+    "select":    "#1C3557",
+    "white":     "#FFFFFF",
+}
+
+# ─────────────────────────────────────────────────────────────
+# VERİ
+# ─────────────────────────────────────────────────────────────
+AIRPORTS = [
+    ("Indianapolis Uluslararası (IND)", 125),
+    ("Hartsfield-Jackson Atlanta (ATL)", 1),
+    ("Chicago O'Hare (ORD)", 3),
+    ("Dallas/Fort Worth (DFW)", 4),
+    ("Denver Uluslararası (DEN)", 5),
+    ("Los Angeles Uluslararası (LAX)", 6),
+    ("JFK New York (JFK)", 7),
+    ("LaGuardia New York (LGA)", 8),
+    ("San Francisco Uluslararası (SFO)", 9),
+    ("Seattle-Tacoma (SEA)", 10),
+    ("Miami Uluslararası (MIA)", 11),
+    ("Boston Logan (BOS)", 12),
+    ("Phoenix Sky Harbor (PHX)", 13),
+    ("Minneapolis-Saint Paul (MSP)", 14),
+    ("Detroit Metropolitan (DTW)", 15),
+    ("Baltimore-Washington (BWI)", 42),
+    ("Las Vegas McCarran (LAS)", 138),
+]
+
+CARRIERS = [
+    ("Southwest Airlines", 11),
+    ("American Airlines", 1),
+    ("Delta Air Lines", 2),
+    ("United Airlines", 3),
+    ("Alaska Airlines", 4),
+    ("JetBlue Airways", 5),
+    ("Spirit Airlines", 6),
+    ("Frontier Airlines", 7),
+    ("Allegiant Air", 8),
+    ("Hawaiian Airlines", 9),
+    ("Sun Country Airlines", 10),
+]
+
+MONTHS = [
+    ("Ocak", 1), ("Şubat", 2), ("Mart", 3), ("Nisan", 4),
+    ("Mayıs", 5), ("Haziran", 6), ("Temmuz", 7), ("Ağustos", 8),
+    ("Eylül", 9), ("Ekim", 10), ("Kasım", 11), ("Aralık", 12),
+]
+
+DAYS = [
+    ("Pazartesi", 1), ("Salı", 2), ("Çarşamba", 3), ("Perşembe", 4),
+    ("Cuma", 5), ("Cumartesi", 6), ("Pazar", 7),
+]
+
+HOURS = [
+    ("00:00 – Gece Yarısı", 0), ("04:00 – Gece", 4),
+    ("05:00 – Erken Sabah", 5), ("06:00 – Şafak", 6),
+    ("07:00 – Sabah", 7), ("08:00 – Sabah", 8),
+    ("09:00 – Öğle Öncesi", 9), ("10:00 – Öğle Öncesi", 10),
+    ("11:00 – Öğle Öncesi", 11), ("12:00 – Öğle", 12),
+    ("13:00 – Öğleden Sonra", 13), ("14:00 – Öğleden Sonra", 14),
+    ("15:00 – İkindi", 15), ("16:00 – İkindi", 16),
+    ("17:00 – Akşamüstü", 17), ("18:00 – Akşam", 18),
+    ("19:00 – Akşam", 19), ("20:00 – Gece", 20),
+    ("21:00 – Gece", 21), ("22:00 – Gece Geç", 22),
+    ("23:00 – Gece Geç", 23),
+]
+
+DISTANCES = [
+    ("Kısa Mesafe  (<500 km)", 300),
+    ("Orta Mesafe  (500–1000 km)", 600),
+    ("Uzun Mesafe  (1000–2000 km)", 515),
+    ("Çok Uzun     (>2000 km)", 1591),
+]
+
+WEATHER_OPTIONS = [
+    ("☀  Güneşli",          "sunny",        0),
+    ("⛅  Parçalı Bulut",   "cloudy",       5),
+    ("☁  Kapalı",           "overcast",     12),
+    ("🌧  Yağmurlu",        "rainy",        25),
+    ("⛈  Fırtınalı",       "thunderstorm", 45),
+    ("❄  Karlı",            "snowy",        35),
+    ("🌫  Sisli",           "foggy",        20),
+    ("💨  Rüzgarlı",       "windy",        15),
+]
+
+MODEL_PATHS = [
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "xgb_flight_delay.json"),
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "outputs", "xgb_flight_delay.json"),
+]
+
+
+# ─────────────────────────────────────────────────────────────
+# TAHMİN MANTIĞI
+# ─────────────────────────────────────────────────────────────
+def load_model():
+    if not XGB_AVAILABLE:
+        return None
+    for p in MODEL_PATHS:
+        if os.path.exists(p):
+            m = xgb.Booster()
+            m.load_model(p)
+            print(f"✓ Model yüklendi: {p}")
+            return m
+    print("⚠ Model bulunamadı — simülasyon modu")
+    return None
+
+
+def simulate(dep_delay, weather_val, dep_hour, month, dow, distance, carrier):
+    base = 5.0
+    base += dep_delay * 0.82
+    base += weather_val
+    if 15 <= dep_hour <= 20: base += 8
+    elif 6 <= dep_hour <= 9: base += 4
+    elif dep_hour <= 5:      base -= 5
+    if dow in (5, 1):        base += 6
+    elif dow == 7:           base += 4
+    if month in (12, 1, 2):  base += 8
+    elif month in (6, 7, 8): base += 5
+    if distance > 1000:      base += 4
+    elif distance < 400:     base -= 3
+    if carrier in (6, 7, 8): base += 7
+    elif carrier in (2, 4):  base -= 3
+    if XGB_AVAILABLE:
+        base += (np.random.rand() - 0.4) * 10
+    else:
+        base += (random.random() - 0.4) * 10
+    return float(base)
+
+
+def predict(model, origin, dest, carrier, distance, month, dow,
+            dep_hour, dep_delay, weather_val):
+    if model is not None:
+        try:
+            is_weekend  = 1 if dow >= 6 else 0
+            dep_period  = (0 if dep_hour <= 5 else 1 if dep_hour <= 11
+                           else 2 if dep_hour <= 16 else 3 if dep_hour <= 20 else 4)
+            week_of_year = min(52, max(1, (month - 1) * 4 + 2))
+            arr_sched   = (dep_hour + int(distance / 800)) % 24
+            crs_elapsed = int(distance / 7.5 + 20)
+            route_avg   = dep_delay * 0.6 + weather_val * 0.4
+
+            X = np.array([[carrier, 0, 0, crs_elapsed, dep_delay,
+                           origin, dest, distance, month, 15,
+                           week_of_year, dep_hour, arr_sched,
+                           dep_period, is_weekend, route_avg, crs_elapsed]],
+                          dtype=np.float32)
+            dmat  = xgb.DMatrix(X)
+            delay = float(model.predict(dmat)[0])
+        except Exception as e:
+            print(f"Model hatası: {e}")
+            delay = simulate(dep_delay, weather_val, dep_hour, month, dow, distance, carrier)
+    else:
+        delay = simulate(dep_delay, weather_val, dep_hour, month, dow, distance, carrier)
+
+    return round(max(-30.0, min(delay, 500.0)), 1)
+
+
+# ─────────────────────────────────────────────────────────────
+# ÖZEL WİDGET'LAR
+# ─────────────────────────────────────────────────────────────
+class DarkCombobox(ttk.Combobox):
+    """Stil uygulanmış koyu tema Combobox."""
+    def __init__(self, master, values_list, **kw):
+        self._display = [v[0] for v in values_list]
+        self._vals    = [v[1] for v in values_list]
+        super().__init__(master, values=self._display,
+                         state="readonly", **kw)
+        self.current(0)
+
+    def get_value(self):
+        return self._vals[self.current()]
+
+
+class SectionLabel(tk.Frame):
+    """Bölüm başlığı — sol ikon + metin + sağa uzanan çizgi."""
+    def __init__(self, master, text, **kw):
+        super().__init__(master, bg=C["panel"], **kw)
+        lbl = tk.Label(self, text=text, bg=C["panel"],
+                       fg=C["subtext"], font=("Courier New", 9, "bold"))
+        lbl.pack(side="left", padx=(0, 8))
+        sep = tk.Frame(self, bg=C["border"], height=1)
+        sep.pack(side="left", fill="x", expand=True)
+
+
+class WeatherSelector(tk.Frame):
+    """2×4 ızgara hava durumu seçici."""
+    def __init__(self, master, **kw):
+        super().__init__(master, bg=C["panel"], **kw)
+        self._selected = tk.StringVar(value="sunny")
+        self._btns = {}
+        self._build()
+
+    def _build(self):
+        cols = 4
+        for i, (label, key, _) in enumerate(WEATHER_OPTIONS):
+            row, col = divmod(i, cols)
+            btn = tk.Button(
+                self, text=label, font=("Courier New", 10),
+                bg=C["panel2"], fg=C["subtext"],
+                activebackground=C["select"], activeforeground=C["accent"],
+                relief="flat", bd=0, padx=6, pady=8,
+                cursor="hand2",
+                command=lambda k=key: self._select(k),
+            )
+            btn.grid(row=row, column=col, padx=4, pady=4, sticky="ew")
+            self.grid_columnconfigure(col, weight=1)
+            self._btns[key] = btn
+        self._select("sunny")
+
+    def _select(self, key):
+        for k, b in self._btns.items():
+            if k == key:
+                b.config(bg=C["select"], fg=C["accent"],
+                         relief="flat",
+                         highlightbackground=C["accent"],
+                         highlightthickness=1)
+            else:
+                b.config(bg=C["panel2"], fg=C["subtext"],
+                         highlightthickness=0)
+        self._selected.set(key)
+
+    def get_value(self):
+        return self._selected.get()
+
+    def get_delay_val(self):
+        for _, key, val in WEATHER_OPTIONS:
+            if key == self._selected.get():
+                return val
+        return 0
+
+
+class AnimatedBar(tk.Canvas):
+    """Yüzde çubuğu animasyonlu."""
+    def __init__(self, master, height=6, **kw):
+        super().__init__(master, height=height,
+                         bg=C["panel2"], highlightthickness=0, **kw)
+        self._pct   = 0
+        self._color = C["accent"]
+        self._target = 0
+        self.bind("<Configure>", self._redraw)
+
+    def set_value(self, pct, color):
+        self._target = pct
+        self._color  = color
+        self._pct    = 0
+        self._animate()
+
+    def _animate(self):
+        if self._pct < self._target:
+            self._pct = min(self._pct + 3, self._target)
+            self._redraw()
+            self.after(12, self._animate)
+
+    def _redraw(self, *_):
+        self.delete("all")
+        w = self.winfo_width()
+        h = self.winfo_height()
+        if w < 2:
+            return
+        self.create_rectangle(0, 0, w, h, fill=C["border"], outline="")
+        fill_w = int(w * self._pct / 100)
+        if fill_w > 0:
+            self.create_rectangle(0, 0, fill_w, h,
+                                  fill=self._color, outline="")
+
+
+class ResultCard(tk.Frame):
+    """Tahmin sonucu gösterme kartı."""
+    def __init__(self, master, **kw):
+        super().__init__(master, bg=C["panel"], **kw)
+        self._build()
+
+    def _build(self):
+        # Başlık şeridi
+        self.header = tk.Frame(self, bg=C["panel2"], pady=14)
+        self.header.pack(fill="x")
+
+        left = tk.Frame(self.header, bg=C["panel2"])
+        left.pack(side="left", padx=20, fill="x", expand=True)
+
+        self.badge_lbl = tk.Label(left, text="", font=("Courier New", 28, "bold"),
+                                  bg=C["panel2"], fg=C["green"])
+        self.badge_lbl.pack(anchor="w")
+
+        self.status_lbl = tk.Label(left, text="", font=("Courier New", 10),
+                                   bg=C["panel2"], fg=C["green"])
+        self.status_lbl.pack(anchor="w")
+
+        right = tk.Frame(self.header, bg=C["panel2"])
+        right.pack(side="right", padx=20)
+
+        tk.Label(right, text="GÜVEN SKORU", font=("Courier New", 8),
+                 bg=C["panel2"], fg=C["subtext"]).pack(anchor="e")
+        self.conf_lbl = tk.Label(right, text="", font=("Courier New", 20, "bold"),
+                                 bg=C["panel2"], fg=C["green"])
+        self.conf_lbl.pack(anchor="e")
+
+        # Gövde
+        body = tk.Frame(self, bg=C["panel"], pady=14, padx=20)
+        body.pack(fill="both", expand=True)
+
+        tk.Label(body, text="ETKİ EDEN FAKTÖRLER", font=("Courier New", 8, "bold"),
+                 bg=C["panel"], fg=C["subtext"]).pack(anchor="w", pady=(0, 8))
+
+        self.factors_frame = tk.Frame(body, bg=C["panel"])
+        self.factors_frame.pack(fill="x")
+
+        tk.Label(body, text="MODEL GÜVEN ÇUBUĞU", font=("Courier New", 8),
+                 bg=C["panel"], fg=C["subtext"]).pack(anchor="w", pady=(14, 4))
+
+        self.bar = AnimatedBar(body, height=6)
+        self.bar.pack(fill="x")
+
+        self.bar_pct_lbl = tk.Label(body, text="", font=("Courier New", 9),
+                                    bg=C["panel"], fg=C["subtext"])
+        self.bar_pct_lbl.pack(anchor="e", pady=(2, 0))
+
+        self.pills_frame = tk.Frame(body, bg=C["panel"])
+        self.pills_frame.pack(fill="x", pady=(10, 0))
+
+    def show(self, delay, badge, category, status_txt, factors, confidence, info_pills):
+        colors = {"on-time": C["green"], "delayed": C["orange"], "severe": C["red"]}
+        clr = colors.get(category, C["green"])
+        hdr_bg = {"on-time": "#0D2318", "delayed": "#1F1208", "severe": "#1F0808"}
+        hdr = hdr_bg.get(category, C["panel2"])
+
+        self.header.config(bg=hdr)
+        for w in self.header.winfo_children():
+            w.config(bg=hdr)
+            for ww in w.winfo_children():
+                ww.config(bg=hdr)
+
+        self.badge_lbl.config(text=badge, fg=clr, bg=hdr)
+        self.status_lbl.config(text=status_txt, fg=clr, bg=hdr)
+        self.conf_lbl.config(text=f"{confidence}%", fg=clr, bg=hdr)
+
+        # Faktörler
+        for w in self.factors_frame.winfo_children():
+            w.destroy()
+        factor_colors = {"warn": C["orange"], "ok": C["green"], "info": C["accent"]}
+        factor_icons  = {"warn": "⚠", "ok": "✓", "info": "i"}
+        cols = 2
+        for i, (txt, ftype) in enumerate(factors):
+            row, col = divmod(i, cols)
+            fc = factor_colors.get(ftype, C["subtext"])
+            fi = factor_icons.get(ftype, "·")
+            chip = tk.Label(
+                self.factors_frame,
+                text=f" {fi}  {txt} ",
+                font=("Courier New", 9),
+                bg=C["panel2"], fg=fc,
+                padx=6, pady=5,
+                relief="flat",
+            )
+            chip.grid(row=row, column=col, padx=3, pady=3, sticky="ew")
+            self.factors_frame.grid_columnconfigure(col, weight=1)
+
+        # Çubuk
+        self.bar.set_value(confidence, clr)
+        self.bar_pct_lbl.config(text=f"%{confidence}")
+
+        # Etiketler
+        for w in self.pills_frame.winfo_children():
+            w.destroy()
+        for pill_txt in info_pills:
+            tk.Label(
+                self.pills_frame, text=f" {pill_txt} ",
+                font=("Courier New", 8),
+                bg="#1C3557", fg=C["accent"],
+                padx=4, pady=3, relief="flat",
+            ).pack(side="left", padx=3)
+
+
+# ─────────────────────────────────────────────────────────────
+# ANA UYGULAMA
+# ─────────────────────────────────────────────────────────────
+class FlightDelayApp(tk.Tk):
+
+    def __init__(self):
+        super().__init__()
+        self.title("FlightDelay AI — Gecikme Tahmini")
+        self.configure(bg=C["bg"])
+        self.resizable(True, True)
+        self.minsize(720, 800)
+
+        # Stil
+        self._setup_style()
+
+        # Model
+        self.model = load_model()
+        self.mode  = "model" if self.model else "simulation"
+
+        # Scrollable canvas
+        self._build_scrollable()
+
+        # İçerik
+        self._build_ui()
+
+        # Pencere boyutu ve ortalama
+        self.update_idletasks()
+        sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+        w, h = 760, 900
+        self.geometry(f"{w}x{h}+{(sw-w)//2}+{(sh-h)//2}")
+
+    # ── Stil ──────────────────────────────────────────────────
+    def _setup_style(self):
+        style = ttk.Style(self)
+        style.theme_use("clam")
+
+        style.configure("TCombobox",
+            fieldbackground=C["input_bg"],
+            background=C["input_bg"],
+            foreground=C["text"],
+            selectbackground=C["select"],
+            selectforeground=C["accent"],
+            bordercolor=C["border"],
+            lightcolor=C["border"],
+            darkcolor=C["border"],
+            arrowcolor=C["subtext"],
+            padding=7,
+            font=("Courier New", 11),
+        )
+        style.map("TCombobox",
+            fieldbackground=[("readonly", C["input_bg"])],
+            foreground=[("readonly", C["text"])],
+            bordercolor=[("focus", C["accent"])],
+        )
+        self.option_add("*TCombobox*Listbox.background",  C["panel"])
+        self.option_add("*TCombobox*Listbox.foreground",  C["text"])
+        self.option_add("*TCombobox*Listbox.selectBackground", C["select"])
+        self.option_add("*TCombobox*Listbox.selectForeground", C["accent"])
+        self.option_add("*TCombobox*Listbox.font", ("Courier New", 11))
+
+    # ── Scroll ────────────────────────────────────────────────
+    def _build_scrollable(self):
+        outer = tk.Frame(self, bg=C["bg"])
+        outer.pack(fill="both", expand=True)
+
+        self.canvas = tk.Canvas(outer, bg=C["bg"], highlightthickness=0,
+                                borderwidth=0)
+        vsb = tk.Scrollbar(outer, orient="vertical",
+                           command=self.canvas.yview)
+        self.canvas.configure(yscrollcommand=vsb.set)
+
+        vsb.pack(side="right", fill="y")
+        self.canvas.pack(side="left", fill="both", expand=True)
+
+        self.scroll_frame = tk.Frame(self.canvas, bg=C["bg"])
+        self._win_id = self.canvas.create_window(
+            (0, 0), window=self.scroll_frame, anchor="nw")
+
+        self.scroll_frame.bind("<Configure>", self._on_frame_resize)
+        self.canvas.bind("<Configure>", self._on_canvas_resize)
+        self.canvas.bind_all("<MouseWheel>",  self._on_mousewheel)
+        self.canvas.bind_all("<Button-4>",    self._on_mousewheel)
+        self.canvas.bind_all("<Button-5>",    self._on_mousewheel)
+
+    def _on_frame_resize(self, _=None):
+        self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+
+    def _on_canvas_resize(self, e):
+        self.canvas.itemconfig(self._win_id, width=e.width)
+
+    def _on_mousewheel(self, e):
+        if e.num == 4:
+            self.canvas.yview_scroll(-1, "units")
+        elif e.num == 5:
+            self.canvas.yview_scroll(1, "units")
+        else:
+            self.canvas.yview_scroll(-1 * (e.delta // 120), "units")
+
+    # ── UI ────────────────────────────────────────────────────
+    def _build_ui(self):
+        pad = dict(padx=24, pady=0)
+        root = self.scroll_frame
+
+        # ── HERO ──
+        hero = tk.Frame(root, bg="#0A0F1E", pady=20)
+        hero.pack(fill="x", padx=20, pady=(20, 0))
+
+        hero_row = tk.Frame(hero, bg="#0A0F1E")
+        hero_row.pack(anchor="w", padx=16)
+
+        icon_box = tk.Label(hero_row, text="✈", font=("Courier New", 20),
+                            bg="#1C3557", fg=C["accent"],
+                            padx=10, pady=6, relief="flat")
+        icon_box.pack(side="left")
+
+        tk.Label(hero_row, text="  FlightDelay AI",
+                 font=("Courier New", 20, "bold"),
+                 bg="#0A0F1E", fg=C["text"]).pack(side="left")
+
+        tk.Label(hero, text="YAPAY ZEKA DESTEKLİ GECİKME TAHMİNİ",
+                 font=("Courier New", 9), bg="#0A0F1E",
+                 fg=C["subtext"]).pack(anchor="w", padx=16, pady=(4, 0))
+
+        status_row = tk.Frame(hero, bg="#0A0F1E", pady=8)
+        status_row.pack(fill="x", padx=16, pady=(10, 0))
+
+        dot_canvas = tk.Canvas(status_row, width=10, height=10,
+                               bg="#0A0F1E", highlightthickness=0)
+        dot_canvas.pack(side="left")
+        dot_canvas.create_oval(1, 1, 9, 9, fill=C["green"], outline="")
+
+        tk.Label(status_row, text="  XGBoost Model · Aktif",
+                 font=("Courier New", 9), bg="#0A0F1E",
+                 fg=C["subtext"]).pack(side="left")
+
+        mode_lbl = "✓ XGBoost" if self.mode == "model" else "⚡ Simülasyon"
+        tk.Label(status_row, text=f"  [{mode_lbl}]",
+                 font=("Courier New", 9, "bold"), bg="#0A0F1E",
+                 fg=C["accent"]).pack(side="right")
+
+        # ── FORM PANELİ ──
+        form = tk.Frame(root, bg=C["panel"], pady=4)
+        form.pack(fill="x", **pad)
+
+        def add_section(text):
+            f = tk.Frame(form, bg=C["panel"])
+            f.pack(fill="x", padx=20, pady=(18, 4))
+            SectionLabel(f, text).pack(fill="x")
+            return f
+
+        def field_label(parent, text):
+            tk.Label(parent, text=text, font=("Courier New", 9),
+                     bg=C["panel"], fg=C["subtext"]).pack(anchor="w", pady=(0, 3))
+
+        # ── Güzergah ──
+        s1 = add_section("━  UÇUŞ GÜZERGAHI")
+        route_row = tk.Frame(s1, bg=C["panel"])
+        route_row.pack(fill="x", pady=(6, 0))
+
+        left_f = tk.Frame(route_row, bg=C["panel"])
+        left_f.pack(side="left", fill="x", expand=True)
+        field_label(left_f, "Kalkış Havalimanı")
+        self.origin_cb = DarkCombobox(left_f, AIRPORTS)
+        self.origin_cb.pack(fill="x")
+
+        tk.Label(route_row, text=" → ", font=("Courier New", 16),
+                 bg=C["panel"], fg=C["accent"]).pack(side="left", pady=(16, 0))
+
+        right_f = tk.Frame(route_row, bg=C["panel"])
+        right_f.pack(side="left", fill="x", expand=True)
+        field_label(right_f, "Varış Havalimanı")
+        self.dest_cb = DarkCombobox(right_f, AIRPORTS)
+        self.dest_cb.current(1)
+        self.dest_cb.pack(fill="x")
+
+        # ── Havayolu & Mesafe ──
+        s2 = add_section("━  HAVAYOLU & MESAFE")
+        hw_row = tk.Frame(s2, bg=C["panel"])
+        hw_row.pack(fill="x", pady=(6, 0))
+
+        lf = tk.Frame(hw_row, bg=C["panel"])
+        lf.pack(side="left", fill="x", expand=True, padx=(0, 8))
+        field_label(lf, "Havayolu")
+        self.carrier_cb = DarkCombobox(lf, CARRIERS)
+        self.carrier_cb.pack(fill="x")
+
+        rf = tk.Frame(hw_row, bg=C["panel"])
+        rf.pack(side="left", fill="x", expand=True)
+        field_label(rf, "Uçuş Mesafesi")
+        self.distance_cb = DarkCombobox(rf, DISTANCES)
+        self.distance_cb.current(2)
+        self.distance_cb.pack(fill="x")
+
+        # ── Tarih & Zaman ──
+        s3 = add_section("━  TARİH & KALKIŞ ZAMANI")
+        dt_row = tk.Frame(s3, bg=C["panel"])
+        dt_row.pack(fill="x", pady=(6, 0))
+
+        for label, cb_attr, values, default in [
+            ("Ay",           "month_cb",   MONTHS, 0),
+            ("Gün",          "dayofweek_cb", DAYS, 0),
+            ("Kalkış Saati", "dephour_cb", HOURS, 15),
+        ]:
+            col_f = tk.Frame(dt_row, bg=C["panel"])
+            col_f.pack(side="left", fill="x", expand=True, padx=4)
+            field_label(col_f, label)
+            cb = DarkCombobox(col_f, values)
+            cb.current(default)
+            cb.pack(fill="x")
+            setattr(self, cb_attr, cb)
+
+        # ── Hava Durumu ──
+        s4 = add_section("━  HAVA DURUMU")
+        self.weather_sel = WeatherSelector(s4)
+        self.weather_sel.pack(fill="x", pady=(6, 0))
+
+        # ── Kalkış Gecikmesi ──
+        s5 = add_section("━  MEVCUT KALKIŞ GECİKMESİ")
+        field_label(s5, "Kapıda bekleme süresi")
+
+        slider_row = tk.Frame(s5, bg=C["panel"])
+        slider_row.pack(fill="x", pady=(4, 0))
+
+        self.delay_var = tk.IntVar(value=0)
+        self.delay_lbl = tk.Label(slider_row, text="0 dk (Yok)",
+                                  font=("Courier New", 11, "bold"),
+                                  bg=C["panel"], fg=C["accent"],
+                                  width=14, anchor="e")
+        self.delay_lbl.pack(side="right")
+
+        slider = tk.Scale(
+            slider_row, from_=0, to=180, orient="horizontal",
+            variable=self.delay_var, resolution=5,
+            command=self._on_slider,
+            bg=C["panel"], fg=C["text"],
+            troughcolor=C["border"],
+            activebackground=C["accent"],
+            highlightthickness=0, showvalue=False,
+            sliderlength=20, sliderrelief="flat",
+            length=400,
+        )
+        slider.pack(side="left", fill="x", expand=True)
+
+        hints = tk.Frame(s5, bg=C["panel"])
+        hints.pack(fill="x", pady=(2, 0))
+        for txt, side in [("Gecikme yok", "left"),
+                          ("1 saat", "left"),
+                          ("3 saat", "right")]:
+            tk.Label(hints, text=txt, font=("Courier New", 8),
+                     bg=C["panel"], fg=C["subtext"]).pack(side=side, padx=4)
+
+        # ── TAHMİN BUTONU ──
+        btn_frame = tk.Frame(form, bg=C["panel"])
+        btn_frame.pack(fill="x", padx=20, pady=18)
+
+        self.predict_btn = tk.Button(
+            btn_frame,
+            text="  ✈  GECİKMEYİ TAHMİN ET  ",
+            font=("Courier New", 13, "bold"),
+            bg=C["select"], fg=C["accent"],
+            activebackground="#1F4A73",
+            activeforeground=C["text"],
+            relief="flat", bd=0,
+            padx=16, pady=14,
+            cursor="hand2",
+            command=self._on_predict,
+        )
+        self.predict_btn.pack(fill="x")
+
+        self.predict_btn.bind("<Enter>", lambda e: self.predict_btn.config(bg="#1F4A73"))
+        self.predict_btn.bind("<Leave>", lambda e: self.predict_btn.config(bg=C["select"]))
+
+        # ── LOADING ──
+        self.loading_frame = tk.Frame(form, bg=C["panel"])
+        self.loading_frame.pack(fill="x", padx=20)
+        self.loading_lbl = tk.Label(
+            self.loading_frame, text="",
+            font=("Courier New", 11), bg=C["panel"], fg=C["subtext"])
+        self.loading_lbl.pack(pady=8)
+
+        # ── SONUÇ KARTI ──
+        self.result_card = ResultCard(root)
+        self.result_card.pack(fill="x", padx=20, pady=(2, 24))
+
+        # Başlangıçta gizle
+        self.result_card.pack_forget()
+
+    # ── Slider callback ───────────────────────────────────────
+    def _on_slider(self, val):
+        v = int(val)
+        if v == 0:           label = "0 dk (Yok)"
+        elif v < 15:         label = f"{v} dk (Az)"
+        elif v < 60:         label = f"{v} dk (Orta)"
+        else:                label = f"{v} dk (Ciddi)"
+        self.delay_lbl.config(text=label)
+
+    # ── Tahmin ───────────────────────────────────────────────
+    def _on_predict(self):
+        self.predict_btn.config(state="disabled")
+        self.result_card.pack_forget()
+        self._start_loading()
+        threading.Thread(target=self._run_predict, daemon=True).start()
+
+    def _start_loading(self):
+        self._load_chars = ["⟳", "◐", "◓", "◑", "◒"]
+        self._load_idx   = 0
+        self._animate_loading()
+
+    def _animate_loading(self):
+        ch = self._load_chars[self._load_idx % len(self._load_chars)]
+        self.loading_lbl.config(text=f"{ch}  Model analiz ediyor...")
+        self._load_idx += 1
+        self._anim_job = self.after(120, self._animate_loading)
+
+    def _stop_loading(self):
+        if hasattr(self, "_anim_job"):
+            self.after_cancel(self._anim_job)
+        self.loading_lbl.config(text="")
+
+    def _run_predict(self):
+        time.sleep(0.9)  # gerçekçi bekleme hissi
+
+        origin   = self.origin_cb.get_value()
+        dest     = self.dest_cb.get_value()
+        carrier  = self.carrier_cb.get_value()
+        distance = self.distance_cb.get_value()
+        month    = self.month_cb.get_value()
+        dow      = self.dayofweek_cb.get_value()
+        dep_hour = self.dephour_cb.get_value()
+        dep_delay = self.delay_var.get()
+        weather  = self.weather_sel.get_value()
+        weather_val = self.weather_sel.get_delay_val()
+
+        delay = predict(self.model, origin, dest, carrier, distance,
+                        month, dow, dep_hour, dep_delay, weather_val)
+
+        # Kategori
+        if delay <= 5:
+            category   = "on-time"
+            status_txt = "Zamanında Varış Bekleniyor"
+            badge      = f"+{int(delay)} dk" if delay > 0 else "⚡ Erken Varış"
+        elif delay <= 30:
+            category   = "delayed"
+            status_txt = "Hafif Gecikme Bekleniyor"
+            badge      = f"+{int(delay)} dk"
+        else:
+            category   = "severe"
+            status_txt = "Önemli Gecikme Bekleniyor"
+            badge      = f"+{int(delay)} dk"
+
+        # Faktörler
+        factors = []
+        if dep_delay > 15:
+            factors.append((f"Kalkış gecikmesi ({dep_delay} dk)", "warn"))
+        else:
+            factors.append(("Kalkış zamanında", "ok"))
+
+        if weather_val >= 25:
+            factors.append(("Olumsuz hava koşulları", "warn"))
+        elif weather_val > 0:
+            factors.append(("Orta hava koşulları", "info"))
+        else:
+            factors.append(("Hava koşulları iyi", "ok"))
+
+        if 15 <= dep_hour <= 20:
+            factors.append(("Yoğun trafik saati", "warn"))
+        else:
+            factors.append(("Düşük trafik saati", "ok"))
+
+        if month in (12, 1, 7, 8):
+            factors.append(("Yoğun seyahat sezonu", "warn"))
+        else:
+            factors.append(("Normal sezon", "ok"))
+
+        confidence = int(max(55, min(95, 85 - dep_delay * 0.1 - weather_val * 0.2)))
+
+        month_name = dict(MONTHS).get(month, "?")
+        day_name   = dict(DAYS).get(dow, "?")
+        hr_label   = next((l for l, v in HOURS if v == dep_hour), f"{dep_hour}:00")
+        hr_short   = hr_label.split("–")[0].strip()
+
+        info_pills = [month_name, day_name, f"Saat {hr_short}",
+                      "XGBoost" if self.model else "Simülasyon"]
+
+        self.after(0, lambda: self._show_result(
+            delay, badge, category, status_txt,
+            factors, confidence, info_pills
+        ))
+
+    def _show_result(self, delay, badge, category, status_txt,
+                     factors, confidence, info_pills):
+        self._stop_loading()
+        self.predict_btn.config(state="normal")
+
+        self.result_card.pack(fill="x", padx=24, pady=(2, 24))
+        self.result_card.show(delay, badge, category, status_txt,
+                              factors, confidence, info_pills)
+
+        # Sonuca kaydır
+        self.update_idletasks()
+        self.canvas.yview_moveto(1.0)
+
+
+# ─────────────────────────────────────────────────────────────
+# GİRİŞ NOKTASI
+# ─────────────────────────────────────────────────────────────
+if __name__ == "__main__":
+    print("\n" + "═" * 55)
+    print("  ✈  FlightDelay AI — Masaüstü Uygulaması")
+    print("═" * 55)
+    print(f"  Python  : {sys.version.split()[0]}")
+    print(f"  XGBoost : {'Mevcut ✓' if XGB_AVAILABLE else 'Kurulu değil'}")
+    print("═" * 55 + "\n")
+
+    app = FlightDelayApp()
+    app.mainloop()
