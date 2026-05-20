@@ -1,0 +1,142 @@
+
+════════════════════════════════════════════════════════════
+  1. VERİ YÜKLEME
+════════════════════════════════════════════════════════════
+  [  12.8s] ✓ Veri yüklendi: 484,551 satır × 21 sütun
+  [  13.0s] ● İptal uçuşlar çıkarıldı: 0 satır
+  [  13.0s] ● Yönlendirilen uçuşlar çıkarıldı: 0 satır
+  [  13.1s] ● Ekstrem değerler temizlendi: 444 satır çıkarıldı
+  [  13.1s] ✓ Temizlenmiş veri: 484,107 satır
+
+════════════════════════════════════════════════════════════
+  2. EK ÖZELLİK MÜHENDİSLİĞİ
+════════════════════════════════════════════════════════════
+  [  13.1s] ✓ DepPeriod özelliği eklendi (gece/sabah/öğlen/akşam/gece)
+  [  13.1s] ✓ IsWeekend özelliği eklendi
+  [  13.5s] ✓ RouteAvgDelay (rota ortalaması) özelliği eklendi
+  [  13.5s] ● Özellik sayısı: 18
+
+════════════════════════════════════════════════════════════
+  3. TRAIN / VALIDATION / TEST BÖLME
+════════════════════════════════════════════════════════════
+  [  14.0s] ✓ Toplam veri    : 484,107 örnek  (%100)
+  [  14.0s] ✓ Eğitim seti    : 338,874 örnek  (%70.0)
+  [  14.0s] ✓ Validation seti: 72,616 örnek  (%15.0)
+  [  14.0s] ✓ Test seti      : 72,617 örnek  (%15.0)
+
+  ┌────────────────────────────────────────────────────┐
+  │                  VERİ BÖLME ŞEMASI                   │
+  ├────────────────────────────────────────────────────┤
+  │  ███████████████████████████████████░░░░░░░▒▒▒▒▒▒▒▒  │
+  │  █ Train     ░ Val     ▒ Test                      │
+  │  338,874 (70%)   72,616 (15%)   72,617 (15%)   │
+  └────────────────────────────────────────────────────┘
+
+
+════════════════════════════════════════════════════════════
+  4. MODEL EĞİTİMİ
+════════════════════════════════════════════════════════════
+  [  14.6s] ● XGBoost parametreleri ayarlandı
+  [  14.6s] ●   objective: reg:squarederror
+  [  14.6s] ●   eval_metric: ['rmse', 'mae']
+  [  14.6s] ●   learning_rate: 0.05
+  [  14.6s] ●   max_depth: 7
+  [  14.6s] ●   min_child_weight: 5
+  [  14.6s] ●   subsample: 0.8
+  [  14.6s] ●   colsample_bytree: 0.8
+  [  14.6s] ●   gamma: 0.1
+  [  14.6s] ●   reg_alpha: 0.1
+  [  14.6s] ●   reg_lambda: 1.5
+  [  14.6s] ●   tree_method: hist
+[0]     train-rmse:50.70783     train-mae:35.82015      val-rmse:50.50921       val-mae:35.65678
+[100]   train-rmse:16.59756     train-mae:10.76192      val-rmse:16.89074       val-mae:10.89899
+[200]   train-rmse:16.07242     train-mae:10.40193      val-rmse:16.54602       val-mae:10.63966
+[300]   train-rmse:15.69241     train-mae:10.18998      val-rmse:16.34108       val-mae:10.52181
+[400]   train-rmse:15.38057     train-mae:10.01793      val-rmse:16.18312       val-mae:10.43545
+[500]   train-rmse:15.13277     train-mae:9.87920       val-rmse:16.07365       val-mae:10.37427
+[600]   train-rmse:14.90208     train-mae:9.75005       val-rmse:15.97842       val-mae:10.32473
+[700]   train-rmse:14.71413     train-mae:9.63951       val-rmse:15.91671       val-mae:10.28524
+[800]   train-rmse:14.52214     train-mae:9.53026       val-rmse:15.85354       val-mae:10.25212
+[900]   train-rmse:14.35235     train-mae:9.43112       val-rmse:15.80900       val-mae:10.22791
+[999]   train-rmse:14.19822     train-mae:9.34029       val-rmse:15.76656       val-mae:10.20305
+  [  38.9s] ✓ Eğitim tamamlandı: 24.4s
+  [  38.9s] ◆ En iyi iterasyon (val): 999  |  Val RMSE: 10.2031
+
+════════════════════════════════════════════════════════════
+  5. VALİDATION DEĞERLENDİRME
+════════════════════════════════════════════════════════════
+  [  39.3s] ◆ VAL → MAE: 10.203 dk  |  RMSE: 15.767 dk  |  R²: 0.9110
+
+  ┌──────────────────────────────────────────────────┐
+  │               VALİDATION METRİKLERİ                │
+  ├──────────────────────────────────────────────────┤
+  │  MAE    :   10.203 dakika                           │
+  │  RMSE   :   15.767 dakika                           │
+  │  R²     :   0.9110                                 │
+  └──────────────────────────────────────────────────┘
+
+
+════════════════════════════════════════════════════════════
+  6. TEST DEĞERLENDİRME
+════════════════════════════════════════════════════════════
+  [  41.9s] ◆ TEST  → MAE: 10.202 dk  |  RMSE: 15.778 dk  |  R²: 0.9121
+  [  41.9s] ◆ TRAIN → MAE: 9.340 dk  |  RMSE: 14.198 dk
+  [  41.9s] ◆ MAPE  → 23.31%
+  [  41.9s] ✓ Overfit farkı MAE: -0.862 dk  |  RMSE: -1.580 dk
+
+════════════════════════════════════════════════════════════
+  7. ÇAPRAZ DOĞRULAMA (K-Fold)
+════════════════════════════════════════════════════════════
+  [ 181.7s] ◆ CV RMSE: 15.672 ± 0.068
+  [ 181.7s] ◆ CV MAE : 10.173 ± 0.026
+
+  ┌─────┬──────────────┬──────────────┐
+  │ Fol │   RMSE       │   MAE        │
+  ├─────┼──────────────┼──────────────┤
+  │   1  │    15.626 dk   │    10.148 dk   │
+  │   2  │    15.688 dk   │    10.207 dk   │
+  │   3  │    15.767 dk   │    10.178 dk   │
+  │   4  │    15.770 dk   │    10.224 dk   │
+  │   5  │    15.682 dk   │    10.187 dk   │
+  ├─────┼──────────────┼──────────────┤
+  │ ORT │    15.707 dk   │    10.189 dk   │
+  │ STD │     0.055       │     0.026       │
+  └─────┴──────────────┴──────────────┘
+
+  [ 324.5s] ◆ Fold RMSE (sklearn): 15.707 ± 0.055
+  [ 324.5s] ◆ Fold MAE  (sklearn): 10.189 ± 0.026
+
+════════════════════════════════════════════════════════════
+  8. GRAFİKSEL RAPOR
+════════════════════════════════════════════════════════════
+  [ 342.0s] ✓ Grafik rapor kaydedildi → outputs\training_report.png
+  [ 342.5s] ✓ Model kaydedildi → outputs\xgb_flight_delay.json
+
+  Log kaydedildi → outputs\training_log.csv
+
+════════════════════════════════════════════════════════════
+  SONUÇ
+════════════════════════════════════════════════════════════
+
+  ┌─ VERİ BÖLME ────────────────────────────────────────┐
+  │  Train      :  338,874 örnek  (%70)              │
+  │  Validation :   72,616 örnek  (%15)              │
+  │  Test       :   72,617 örnek  (%15)              │
+  ├─ TEST METRİKLERİ ───────────────────────────────────┤
+  │  MAE    :   10.202 dakika                         │
+  │  RMSE   :   15.778 dakika                         │
+  │  R²     :   0.9121                                  │
+  │  MAPE   :    23.31%                               │
+  ├─ VALİDATION METRİKLERİ ────────────────────────────┤
+  │  MAE    :   10.203 dakika                         │
+  │  RMSE   :   15.767 dakika                         │
+  │  R²     :   0.9110                                  │
+  ├─ CROSS-VALİDATION (5-Fold) ─────────────────────┤
+  │  RMSE   :   15.707 ± 0.055                    │
+  │  MAE    :   10.189 ± 0.026                    │
+  └─────────────────────────────────────────────────────┘
+
+  Çıktılar:
+    ✓  outputs\xgb_flight_delay.json
+    ✓  outputs\training_report.png
+    ✓  outputs\training_log.csv
